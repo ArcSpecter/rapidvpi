@@ -3,6 +3,30 @@ name: vip-workflow
 description: Develop or repair RapidVPI VIP with one regular named specialist at a time, or directly compile/select existing cases. Produces a local VIP shared library; never runs simulation or accesses RTL.
 ---
 
+<!--
+MIT License
+
+Copyright (c) 2024 Rovshan Rustamov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+
 # VIP workflow — v1
 
 Apply repository-root `AGENTS.md`. It contains the common policy for both providers. Read [delegation and role contract](references/delegation.md) for named-agent routing and handoff. All engineering uses the current VIP repository's own docs and code. The workflow has two execution paths; discussion, planning and explicit read-only requests are not execution authorization.
