@@ -1,134 +1,80 @@
-<!--
-MIT License
+# VIP AI Workflow v1
 
-Copyright (c) 2024 Rovshan Rustamov
+Single-tier, mirrored Codex and Claude Code workflow for independent RapidVPI/C++ verification development and build-only integration. The main session orchestrates; one named engineering specialist handles substantive work. All shared rules are in root `AGENTS.md`, [the shared skill](skills/vip-workflow/SKILL.md), and [the role contract](skills/vip-workflow/references/delegation.md). Provider-specific files are thin adapters, not separate engineering policies.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+## Architecture
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
--->
-
-# VIP AI Workflow v16
-
-Minimal reusable VIP testcase-development and `.so` build flow.
-
-v16 has a fast mechanical path for already-existing tests and keeps fresh workers only where fresh engineering context actually provides value.
-
-- **COMPILE_ONLY:** coordinator directly selects existing `tc_*` cases and builds the `.so`; zero workers.
-- **DEVELOPMENT:** one fresh `vip_testcase` worker per testcase; optional `vip_integration` for the requested retained final `.so`.
-
-There are no coordination services, helper scripts, workflow report files, or simulator actions.
-
-## Main flow
+| Role | Codex | Claude Code |
+| --- | --- | --- |
+| Orchestrator | Sol 6.2 High (`gpt-6.2-sol`) | Sonnet 5.5 High (`claude-sonnet-5-5`) |
+| `vip_engineering` | `vip_engineering`, Sol 6.2 High | `vip-engineering`, Sonnet 5.5 High |
 
 ```mermaid
-%%{init: {"theme":"base","themeVariables":{"background":"#2b3038","primaryTextColor":"#e5eefc","lineColor":"#9fb3c8","edgeLabelBackground":"#2b3038","fontFamily":"monospace","fontSize":"15px"}}}%%
 flowchart TD
-    U["User request"] --> R{"Existing tests only,<br/>or development?"}
-
-    R -->|Compile / package only| C["Coordinator resolves applicable<br/>tc_* set"]
-    C --> K{"Individual compile<br/>checks requested?"}
-    K -->|Yes| N{"More tc_*?"}
-    N -->|Yes| S["Enable one tc_* only<br/>disable others"]
-    S --> B["Coordinator builds normal .so"]
-    B --> N
-    N -->|No| F{"Retained final .so<br/>requested?"}
-    K -->|No| F
-    F -->|Yes| Q{"Final selection"}
-    Q -->|One| O["Enable one tc_*"]
-    Q -->|Subset| P["Enable requested subset"]
-    Q -->|Full regression| A["Enable all applicable tc_*<br/>for active DUT mode"]
-    O --> X["Coordinator builds final .so"]
-    P --> X
-    A --> X
-    X --> Z["FINAL_SO_READY"]
-    F -->|No| D["Compile work complete"]
-
-    R -->|Implement / fix tc_*| L["Coordinator resolves requested<br/>tc_* set"]
-    L --> M{"More tc_*?"}
-    M -->|Yes| T["Fresh vip_testcase worker<br/>for one assigned tc_*"]
-    T --> W["Enable assigned tc_* only<br/>implement/fix + compile .so"]
-    W --> M
-    M -->|No| G{"Retained final .so<br/>requested?"}
-    G -->|Yes| H{"Straightforward final<br/>selection/build?"}
-    H -->|Yes| J["Coordinator selects final tc_* set<br/>and builds final .so"]
-    H -->|No| I["Optional vip_integration<br/>final selection + build"]
-    J --> Z
-    I --> Z
-    G -->|No| E["Development complete"]
-
-    classDef start fill:#1d4ed8,stroke:#93c5fd,color:#eff6ff,stroke-width:2px;
-    classDef decision fill:#7c3aed,stroke:#c4b5fd,color:#ffffff,stroke-width:2px;
-    classDef fast fill:#0369a1,stroke:#7dd3fc,color:#f0f9ff,stroke-width:2px;
-    classDef testcase fill:#147d74,stroke:#5eead4,color:#ecfeff,stroke-width:2px;
-    classDef build fill:#b45309,stroke:#fdba74,color:#fff7ed,stroke-width:2px;
-    classDef integration fill:#c2185b,stroke:#f9a8d4,color:#fff1f2,stroke-width:2px;
-    classDef complete fill:#166534,stroke:#86efac,color:#f0fdf4,stroke-width:2px;
-    classDef neutral fill:#374151,stroke:#aab4c3,color:#f8fafc,stroke-width:2px;
-
-    class U start;
-    class R,K,N,F,Q,M,G,H decision;
-    class C,S,O,P,A,J fast;
-    class B,X build;
-    class L,T,W testcase;
-    class I integration;
-    class Z complete;
-    class D,E neutral;
+    U["User + upstream planning<br/>DUT contract and detailed testcase plans"] --> D["Local VIP documentation<br/>user_guide.md · vip_design_guide.md · tc_*.md"]
+    D --> O["Orchestrator<br/>Sol 6.2 High / Sonnet 5.5 High<br/>Resolve · Delegate · Validate · Report"]
+    O --> R{"Authorized execution path?"}
+    R -->|COMPILE_ONLY| C["Direct routine integration<br/>Requested plan only · Complete build"]
+    R -->|DEVELOPMENT| N["Fresh named vip_engineering worker<br/>Sol 6.2 High / Sonnet 5.5 High<br/>One testcase or bounded support task"]
+    N --> H{"Engineering handoff ready?"}
+    H -->|Yes| B["Orchestrator reviews, integrates,<br/>builds complete normal .so"]
+    H -->|No| X["Report blocker to user<br/>No automatic model escalation"]
+    B --> P{"Build successful?"}
+    P -->|Attributed engineering error| F["Same bounded assignment<br/>Repair with actual diagnostics"]
+    F --> H
+    P -->|Mechanical error| B
+    P -->|Unresolved or outside scope| X
+    P -->|Yes| M{"More engineering assignments?"}
+    M -->|Yes| N
+    M -->|No| I["Orchestrator applies requested final plan<br/>Build only if needed for final artifact"]
+    C --> V{"Requested work validated?"}
+    I --> V
+    V -->|Yes| Z["Compile / selection / artifact ready<br/>No simulation claim"]
+    V -->|No| X
 ```
 
-## COMPILE_ONLY fast path
+The diagram covers authorized execution; discussion and read-only requests do not trigger edits/builds. A repair loop requires a justified changed-state correction; unchanged or unresolved failures stop. Exactly one active specialist at a time, no other specialist roles, no automatic advanced tier. The orchestrator is the sole routine build/integration owner, including all CMake adjustments, central testcase registration, plan selection, final `.so` and artifact checks. Workers implement and review engineering only; the orchestrator validates actual builds.
 
-Use this when testcase implementations already exist and the request is mechanical, for example:
+## Independence and engineering inputs
 
-- make sure each applicable `tc_*` compiles;
-- build a `.so` with one named testcase;
-- build a `.so` with a requested subset;
-- enable all tests for a DUT mode and build the regression `.so`.
+The user/upstream planning process prepares the DUT contract and testcase plans. The VIP workflow never reads the sibling RTL project (including its documentation); it relies on local `docs/user_guide.md`, `docs/vip_design_guide.md`, verification plans, explicit user instructions, and local reusable agents in `ext/`. Missing or contradictory behavior is a specification finding, not an invitation to inspect RTL. Native clock controls are mapped from the local user guide only. Neither provider runs any simulation. Cross-simulator qualification remains external and cannot be inferred from compilation.
 
-The coordinator does the work directly. It does **not** start `vip_testcase` or `vip_integration`.
+## Source organization and compatibility
 
-For individual checking it repeatedly performs only:
+The root `AGENTS.md` defines the binding file-placement and additive shared-API policy for both providers. Testcase implementations are confined to their own `.hpp/.cpp` pairs; common testcase operations go in `tc_utils.hpp/.cpp`. Do not create auxiliary testcase files or new top-level `src/` files without user authorization. Use focused project-specific agents/common/scoreboard support only when justified, and prefer existing reusable protocol agents/checkers. Any authorized shared dependency extension must preserve existing API calls, defaults and behavior. Workers check these rules before handoff; the orchestrator checks changed paths and compatibility before accepting/building. For the established profiled layout, `docs/testcases/coverage_matrix.md` and individual `tc_*.md` files document the verification plan and explicit profile applicability. Reuse existing logger/scoreboard APIs and Runner-owned PASS/FAIL/N/A reporting, including the existing final summary and stable `[RUNNER][TOTAL]` record where present; new testcases must not introduce independent verdicts or reporting styles. The root policy defines the full reporting contract.
 
-1. enable one `tc_*` for the active mode and disable the others;
-2. run the normal project build;
-3. verify the `.so` exists;
-4. move to the next testcase.
+## Execution semantics
 
-For the retained final artifact it enables exactly the requested final set and builds once more.
+- **COMPILE_ONLY:** zero workers. All included testcase sources and registrations remain in the normal build. One complete build per requested configuration is sufficient for compile checking; no selection/build loop per testcase. A requested execution plan selects cases, not CMake source membership. In profile-aware projects a full plan includes all registered testcases; selected incompatible cases report N/A, omitted cases are absent from reporting. Preserve legacy selection semantics where applicable. Selection-only work need not build.
+- **DEVELOPMENT:** fresh sequential worker per testcase; bounded standalone shared work is supported. The orchestrator reviews changes, integrates sources/registrations and builds the complete normal `.so` after each accepted assignment; send attributable compiler diagnostics back for a scoped repair. Do not isolate each case in the runner plan. Leave existing selection untouched unless the user asks for a specific final plan. Reuse the final successful artifact if the requested state is already built.
+- **Blockers:** stop dependent work on unresolved engineering, specification, tool/configuration or out-of-scope failures. No advanced worker or integration worker. The user may revise instructions after independent analysis. Do not manufacture simulation PASS, coverage or qualification.
 
-If compilation reveals an engineering defect requiring source changes, stop and report it unless the user also requested fixing/development.
+## Install and launch
 
-## DEVELOPMENT worker path
+Extract the archive at the root of an existing `vip_*` repository (the archive contains root-relative paths, including hidden directories). For a complete flow installation, replace the previous workflow directories rather than merging obsolete agent definitions. For a changed-files-only update to this flow, overlay the supplied paths and retain all other installed files; do not delete the workflow directories. Remove any obsolete local `CLAUDE.md`/`.claude` workflow only after preserving unrelated user configuration. This archive does not replace `docs/`, `src/`, `ext/` or the project's CMake files. Do not copy it into a sibling RTL project.
 
-Use fresh workers only when testcase behavior actually must be implemented or changed.
+From that root, start a new `codex` or `claude` session with a CLI release supporting project-defined subagents and the configured model IDs/efforts. Approve project trust if the CLI requests it. Do not set conflicting launch flags, local settings or environment model/effort overrides. Check the effective main model and worker model/effort using native status/task information when available. Codex limits open subagent threads to one; Claude limits concurrent agents and nesting to one and omits Agent from the worker tools. Both enforce sequential named delegation in shared policy. Claude requires a version supporting the supplied concurrency/depth and effort settings (see current provider docs); don't use a mode that bypasses those limits. These are configuration and instruction controls, not an OS-level read-isolation guarantee. Existing managed permissions/settings can override defaults; stop and report conflicts rather than silently change models or broaden access.
 
-For `tc_foo`:
+Provider docs used for configuration:
 
-1. fresh `vip_testcase` context;
-2. same project repository and same normal build directory;
-3. enable/uncomment `tc_foo` and disable/comment the other active-mode `tc_*` selections;
-4. implement/fix only `tc_foo` and genuinely necessary shared VIP support;
-5. compile the normal VIP `.so`;
-6. return `TC_READY` and exit.
+- Codex config reference: https://learn.chatgpt.com/docs/config-file/config-reference
+- Codex custom agents: https://learn.chatgpt.com/docs/agent-configuration/subagents
+- Claude Code subagents: https://code.claude.com/docs/en/sub-agents
+- Claude Code model configuration: https://code.claude.com/docs/en/model-config
 
-Workers are strictly sequential. The intermediate `.so` is disposable and the next worker may overwrite it.
+## File layout
 
-If a retained final `.so` is requested after development, one fresh `vip_integration` worker enables exactly the desired final testcase set and builds it.
+```text
+AGENTS.md
+CLAUDE.md
+.agents/README.md
+.agents/skills/vip-workflow/SKILL.md
+.agents/skills/vip-workflow/references/delegation.md
+.codex/config.toml
+.codex/agents/vip_engineering.toml
+.claude/settings.json
+.claude/agents/vip-engineering.md
+.claude/skills/vip-workflow/SKILL.md
+```
 
-## Explicit non-goals
-
-This workflow does **not** run simulation and does **not** execute the `.so`. It does not inspect RTL. Its endpoint is a successfully compiled shared library in the project's normal output location.
+No helper services, worktree copies, simulation launchers, per-case build trees, or persistent workflow reports are required.

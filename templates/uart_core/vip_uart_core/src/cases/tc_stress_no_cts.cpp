@@ -1,25 +1,3 @@
-// MIT License
-//
-// Copyright (c) 2024 Rovshan Rustamov
-//
-// Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the "Software"), to deal
-// in the Software without restriction, including without limitation the rights
-// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-// copies of the Software, and to permit persons to whom the Software is
-// furnished to do so, subject to the following conditions:
-//
-// The above copyright notice and this permission notice shall be included in all
-// copies or substantial portions of the Software.
-//
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-// SOFTWARE.
-
 #include "tc_stress_no_cts.hpp"
 
 // DUT parameter requirements for this testcase:
@@ -36,9 +14,13 @@
 
 #include "tc_utils.hpp"
 
-#include "../pindefs.hpp"
+#include "../agents/uart_core_intf/intf_types.hpp"
+#include "../dut_profiles.hpp"
+#include "../test_config.hpp"
 
 #include "vip_common/common/logger.hpp"
+#include "vip_uart/common/uart_params.hpp"
+#include "vip_uart/common/uart_types.hpp"
 
 namespace test {
 namespace {
@@ -179,7 +161,7 @@ TestBase::RunUserTask wait_tx_level(Test& test,
                          [level](const UartCoreStatus& status) {
                              return status.tx_level == level
                                  && status.tx_empty == (level == 0u)
-                                 && status.tx_byte_ready == (level < TX_FIFO_DEPTH);
+                                 && status.tx_byte_ready == (level < DUT.TX_FIFO_DEPTH);
                          },
                          label);
     co_return;

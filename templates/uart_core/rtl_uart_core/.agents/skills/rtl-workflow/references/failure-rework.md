@@ -1,27 +1,3 @@
-<!--
-MIT License
-
-Copyright (c) 2024 Rovshan Rustamov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
--->
-
 # Failure-Driven RTL Rework Policy
 
 This reference defines the evidence standard and classifications for `rtl_rework` in `FAILURE_REWORK` mode.
@@ -45,7 +21,7 @@ Do not depend on external verification-project documentation or internal impleme
 
 ## Mandatory six-point gate
 
-Automatic RTL repair is allowed only when ALL are proven:
+Automatic RTL repair is allowed only with explicit user repair authorization and when ALL are proven:
 
 1. The violated behavior is explicitly defined by `docs/design_guide.md`.
 2. The testcase stimulus demonstrably matches the intended scenario at the DUT boundary.
@@ -54,18 +30,18 @@ Automatic RTL repair is allowed only when ALL are proven:
 5. The correction does not require changing the specification.
 6. The correction is RTL-only and does not require modifying an external testcase, expected result, or verification artifact.
 
-If any gate is unproven, do not auto-repair.
+If any gate is unproven or the request is diagnosis-only, do not auto-repair. For a proven defect in diagnosis-only mode, use RTL_DEFECT_NO_SAFE_AUTOFIX with explicit repair-not-authorized explanation and record the gate findings separately.
 
 ## Role in `SIM_REPAIR_LOOP`
 
-Each `FAILURE_REWORK` invocation handles one observed failing run. The main Codex thread owns the iterative simulation loop.
+Each `FAILURE_REWORK` decision handles one observed failing run. A regular-to-advanced handoff may occur before the final classification; see `delegation.md`. `ESCALATE_TO_ADVANCED` is an internal routing status, not a classification, authorization or permission to continue after a terminal result. The orchestrator owns the iterative simulation loop.
 
 When the user has explicitly requested `SIM_REPAIR_LOOP`:
 
 ```text
 FAIL
   -> FAILURE_REWORK
-       -> RTL_AUTO_REWORK_APPLIED: main thread validates + reruns simulation
+       -> RTL_AUTO_REWORK_APPLIED: orchestrator validates + reruns simulation
        -> any other classification: terminal STOP
 ```
 
@@ -77,7 +53,7 @@ Do not reapply the same patch or keep rerunning unchanged failing state without 
 
 ### `RTL_AUTO_REWORK_APPLIED`
 
-Use only when all six gates pass and a bounded RTL correction has already been applied.
+Use only with explicit repair permission when all six gates pass and a bounded RTL correction has already been applied.
 
 Report:
 - violated requirement/REQ-N;
@@ -85,11 +61,11 @@ Report:
 - changed RTL files/symbols;
 - local validation performed.
 
-When `SIM_REPAIR_LOOP` is active, the main thread must then run configured validation and rerun the configured simulation. Outside that policy, follow the user's requested scope.
+When `SIM_REPAIR_LOOP` is active, the orchestrator must then run configured validation and rerun the configured simulation. Outside that policy, follow the user's requested scope.
 
 ### `RTL_DEFECT_NO_SAFE_AUTOFIX`
 
-Use when evidence strongly indicates an RTL defect but autonomous correction is not sufficiently bounded or safe.
+Use when evidence strongly indicates an RTL defect but autonomous correction is not sufficiently bounded, safe or authorized (including diagnosis-only).
 
 Examples:
 - broad cross-cutting change;

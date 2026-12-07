@@ -1,0 +1,10 @@
+set(RTL_SOURCES
+    "${SRC_DIR}/uart_pkg.sv"
+    "${SRC_DIR}/uart_rx_sync.sv"
+    "${SRC_DIR}/uart_baud_gen.sv"
+    "${SRC_DIR}/uart_byte_fifo.sv"
+    "${SRC_DIR}/uart_hw_flow_ctrl.sv"
+    "${SRC_DIR}/uart_rx.sv"
+    "${SRC_DIR}/uart_tx.sv"
+    "${SRC_DIR}/uart_core.sv"
+)

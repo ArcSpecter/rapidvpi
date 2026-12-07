@@ -1,41 +1,18 @@
-<!--
-MIT License
-
-Copyright (c) 2024 Rovshan Rustamov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
--->
-
 # RTL Workflow Report Contracts
 
-All generated workflow artifacts live under `reports/`. Create the directory on demand.
+Fixed generated workflow summary reports live under `reports/`. Create the directory on demand. Tool-native raw evidence may remain at its established local output paths.
 
 Use exactly these fixed latest-result paths:
 
 ```text
 reports/report_design_coverage.md
 reports/report_cdc.md
+reports/report_timing.md
 reports/report_rework.md
 reports/report_sim.md
 ```
 
-Never create timestamped variants. Reports are non-authoritative evidence/results and never override `docs/design_guide.md` or `docs/rtl_design_guide.md`.
+Never create timestamped variants of these workflow summaries. Raw EDA outputs and reproducible structured evidence are not extra workflow summary reports. If the user forbids file writes, return the requested payload in the response instead. Reports are non-authoritative evidence/results and never override `docs/design_guide.md` or `docs/rtl_design_guide.md`.
 
 ## `reports/report_design_coverage.md`
 
@@ -59,7 +36,7 @@ Rules:
 
 ## `reports/report_sim.md`
 
-Owned by the main Codex thread. Create/overwrite after every configured non-GUI simulation run performed by the workflow.
+Owned by the orchestrator. Create/overwrite after every configured non-GUI single-profile simulation run performed by the workflow. Multi-profile regression uses the generated `regression_summary.md` under the configured backend build directory. Read that summary and consult affected profile logs only as needed on failure. Leave `reports/report_sim.md` untouched for regression.
 
 PASS form:
 
@@ -112,11 +89,11 @@ During `SIM_REPAIR_LOOP`, overwrite this file after every simulation iteration. 
 
 ## `reports/report_rework.md`
 
-Owned by `rtl_rework`. Create/overwrite on every `PLANNED_CHANGE` and `FAILURE_REWORK` invocation.
+Owned by `rtl_rework`. Create/overwrite on every completed `PLANNED_CHANGE` and `FAILURE_REWORK` decision, except explicit no-file-write requests. The intermediate `ESCALATE_TO_ADVANCED` routing status is not a final classification; retain its handoff and write the final report after the advanced decision.
 
 For planned change, record:
 - `RESULT: PLANNED_CHANGE_COMPLETE` or explicit blocker/escalation;
-- selected change-request path(s);
+- selected change instructions and change-request path(s), when present;
 - key RTL/project changes;
 - whether `docs/design_guide.md` changed and why;
 - REQ-N/coverage status when applicable;
@@ -135,7 +112,7 @@ During `SIM_REPAIR_LOOP`, overwrite this file on every `FAILURE_REWORK` invocati
 
 ## `reports/report_cdc.md`
 
-Owned by the main Codex thread because `rtl_cdc_audit` is read-only. After every explicit CDC audit, create/overwrite from the worker's structured payload.
+Owned by the orchestrator because `rtl_cdc_audit` is read-only. After every explicit CDC audit, create/overwrite from the worker's structured payload.
 
 Use one of:
 
@@ -149,3 +126,9 @@ CLASSIFICATION: CDC_AUDIT_NOT_APPLICABLE
 For a full audit include the inventory source, clock/reset domains, compact per-crossing results, REQ-N when present, RTL evidence, undeclared crossings, and exact failure/unresolved reasons.
 
 For `CDC_AUDIT_NOT_APPLICABLE`, keep the report minimal: classification plus evidence that no transfer requiring CDC synchronization exists.
+
+## `reports/report_timing.md`
+
+Owned for factual preparation by `rtl_cdc_prepare`; the orchestrator integrates any requested advanced timing recommendations and final results. Create/overwrite for explicit STA/CDC evidence collection or timing report/engineering tasks; not for an ordinary compile/simulation. For a source-only CDC audit, `report_cdc.md` alone may suffice.
+
+Record scope and input/build/constraint/tool identity, report/analysis commands actually used and results, tool-reported metrics and units/corners/modes, consolidated findings and representative exact paths, clock/domain/constraint references, raw evidence paths, coverage and limitations. Distinguish tool-reported classifications from independently verified engineering judgment. Report-only tasks do not contain invented CDC classifications or remedy recommendations. When engineering recommendations are requested, append the advanced auditor's justified findings, exact proposed changes, risks and validation requirements; distinguish proposed from applied and verified. For an actual CDC audit, retain its separate `report_cdc.md` classification. See `timing-cdc.md`.

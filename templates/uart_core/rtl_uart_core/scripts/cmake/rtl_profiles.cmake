@@ -1,0 +1,32 @@
+set(RTL_PROFILES
+    P0
+    P1
+)
+
+# Baseline UART without hardware flow control.
+set(RTL_PROFILE_P0
+    BAUD_ACC_W=32
+    OVERSAMPLE=16
+    RX_FIFO_DEPTH=16
+    TX_FIFO_DEPTH=16
+    HAS_RTS_CTS=0
+    RTS_ACTIVE_LOW=1
+    CTS_ACTIVE_LOW=1
+    RTS_DEASSERT_LEVEL=14
+    RTS_ASSERT_LEVEL=8
+    RTL_DBG=1
+)
+
+# UART with hardware flow control.
+set(RTL_PROFILE_P1
+    BAUD_ACC_W=32
+    OVERSAMPLE=16
+    RX_FIFO_DEPTH=16
+    TX_FIFO_DEPTH=16
+    HAS_RTS_CTS=1
+    RTS_ACTIVE_LOW=1
+    CTS_ACTIVE_LOW=1
+    RTS_DEASSERT_LEVEL=14
+    RTS_ASSERT_LEVEL=8
+    RTL_DBG=1
+)

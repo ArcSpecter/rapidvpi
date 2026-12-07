@@ -1,35 +1,7 @@
-// MIT License
-//
-// Copyright (c) 2024 Rovshan Rustamov
-//
-// Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the "Software"), to deal
-// in the Software without restriction, including without limitation the rights
-// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-// copies of the Software, and to permit persons to whom the Software is
-// furnished to do so, subject to the following conditions:
-//
-// The above copyright notice and this permission notice shall be included in all
-// copies or substantial portions of the Software.
-//
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-// SOFTWARE.
-
 #include "tc_flow_ctrl.hpp"
 
-// DUT parameter requirements for this testcase:
-//   HAS_RTS_CTS        = 1'b1
-//   RTS_ACTIVE_LOW     = 1'b1
-//   CTS_ACTIVE_LOW     = 1'b1
-//   RTS_DEASSERT_LEVEL = RX_FIFO_DEPTH - 2
-//   RTS_ASSERT_LEVEL   = RX_FIFO_DEPTH / 2
-// The default HAS_RTS_CTS=0 uart_core build only verifies tie-off behavior and
-// is not sufficient for tc_flow_ctrl.
+// P1 enables hardware RTS/CTS. The active DUT profile supplies pin polarities
+// and RX FIFO thresholds.
 
 #include <cstddef>
 #include <cstdint>
@@ -40,19 +12,19 @@
 
 #include "tc_utils.hpp"
 
+#include "../agents/uart_core_intf/intf_types.hpp"
+#include "../dut_profiles.hpp"
 #include "../pindefs.hpp"
+#include "../test_config.hpp"
 
 #include "vip_common/common/logger.hpp"
+#include "vip_uart/common/uart_params.hpp"
 
 namespace test {
 namespace {
 
-static constexpr bool CTS_ACTIVE_LOW = true;
-static constexpr bool RTS_ACTIVE_LOW = true;
 static constexpr unsigned CTS_SYNC_SETTLE_CYCLES = 6u;
 static constexpr unsigned FLOW_STATUS_TIMEOUT_CYCLES = BASIC_UART_BIT_CLKS * 64u;
-static constexpr unsigned FLOW_RTS_DEASSERT_LEVEL = RX_FIFO_DEPTH - 2u;
-static constexpr unsigned FLOW_RTS_ASSERT_LEVEL = RX_FIFO_DEPTH / 2u;
 
 struct FlowSample {
     UartCoreStatus status{};
@@ -61,11 +33,11 @@ struct FlowSample {
 };
 
 [[nodiscard]] bool cts_pin_for_active(const bool active) {
-    return CTS_ACTIVE_LOW ? !active : active;
+    return DUT.CTS_ACTIVE_LOW ? !active : active;
 }
 
 [[nodiscard]] bool rts_pin_for_active(const bool active) {
-    return RTS_ACTIVE_LOW ? !active : active;
+    return DUT.RTS_ACTIVE_LOW ? !active : active;
 }
 
 void log_subcase(const std::string& name) {
@@ -539,7 +511,7 @@ TestBase::RunUserTask subcase_rts_deasserts_and_reasserts(Test& test) {
 
     const vip::uart::UartParams params = make_uart_params();
     std::deque<std::uint8_t> queued;
-    for (unsigned i = 0u; i < FLOW_RTS_DEASSERT_LEVEL; ++i) {
+    for (unsigned i = 0u; i < DUT.RTS_DEASSERT_LEVEL; ++i) {
         const unsigned level = i + 1u;
         co_await send_rx_and_expect_level(test,
                                           static_cast<std::uint8_t>(0x20u + i),
@@ -548,7 +520,7 @@ TestBase::RunUserTask subcase_rts_deasserts_and_reasserts(Test& test) {
                                           params,
                                           "RTS fill level " + std::to_string(level));
         co_await wait_expect_rts_active(test,
-                                        level < FLOW_RTS_DEASSERT_LEVEL,
+                                        level < DUT.RTS_DEASSERT_LEVEL,
                                         "RTS fill level " + std::to_string(level));
     }
 
@@ -560,7 +532,7 @@ TestBase::RunUserTask subcase_rts_deasserts_and_reasserts(Test& test) {
                                next_level,
                                "RTS drain pop level " + std::to_string(next_level));
         co_await wait_expect_rts_active(test,
-                                        next_level <= FLOW_RTS_ASSERT_LEVEL,
+                                        next_level <= DUT.RTS_ASSERT_LEVEL,
                                         "RTS drain level " + std::to_string(next_level));
     }
     co_return;
@@ -596,22 +568,22 @@ TestBase::RunUserTask subcase_rts_hysteresis(Test& test) {
         co_return;
     };
 
-    co_await send_to_level(FLOW_RTS_DEASSERT_LEVEL, "hysteresis fill to deassert");
+    co_await send_to_level(DUT.RTS_DEASSERT_LEVEL, "hysteresis fill to deassert");
     co_await wait_expect_rts_active(test, false, "hysteresis at deassert level");
 
-    co_await pop_to_level(FLOW_RTS_ASSERT_LEVEL + 2u, "hysteresis pop above assert");
+    co_await pop_to_level(DUT.RTS_ASSERT_LEVEL + 2u, "hysteresis pop above assert");
     co_await wait_expect_rts_active(test, false, "hysteresis above assert after pop");
 
-    co_await send_to_level(FLOW_RTS_DEASSERT_LEVEL - 1u, "hysteresis refill below deassert while inactive");
+    co_await send_to_level(DUT.RTS_DEASSERT_LEVEL - 1u, "hysteresis refill below deassert while inactive");
     co_await wait_expect_rts_active(test, false, "hysteresis below deassert while inactive");
 
-    co_await pop_to_level(FLOW_RTS_ASSERT_LEVEL, "hysteresis pop to assert");
+    co_await pop_to_level(DUT.RTS_ASSERT_LEVEL, "hysteresis pop to assert");
     co_await wait_expect_rts_active(test, true, "hysteresis at assert level");
 
-    co_await send_to_level(FLOW_RTS_DEASSERT_LEVEL - 1u, "hysteresis refill below deassert while active");
+    co_await send_to_level(DUT.RTS_DEASSERT_LEVEL - 1u, "hysteresis refill below deassert while active");
     co_await wait_expect_rts_active(test, true, "hysteresis below deassert while active");
 
-    co_await send_to_level(FLOW_RTS_DEASSERT_LEVEL, "hysteresis refill to deassert");
+    co_await send_to_level(DUT.RTS_DEASSERT_LEVEL, "hysteresis refill to deassert");
     co_await wait_expect_rts_active(test, false, "hysteresis final deassert");
     co_return;
 }
@@ -652,7 +624,7 @@ TestBase::RunUserTask subcase_rx_tx_independence(Test& test) {
     co_await test.core_intf.set_rx_ready(false);
 
     std::deque<std::uint8_t> queued;
-    for (unsigned i = 0u; i < FLOW_RTS_DEASSERT_LEVEL; ++i) {
+    for (unsigned i = 0u; i < DUT.RTS_DEASSERT_LEVEL; ++i) {
         co_await send_rx_and_expect_level(test,
                                           static_cast<std::uint8_t>(0xc0u + i),
                                           i + 1u,

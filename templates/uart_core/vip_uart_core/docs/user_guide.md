@@ -1,27 +1,3 @@
-<!--
-MIT License
-
-Copyright (c) 2024 Rovshan Rustamov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
--->
-
 # UART Core User Guide
 
 ## Table of Contents
@@ -645,6 +621,22 @@ There are no DUT-generated or protocol-generated clock ports in `uart_core`, so
 there are no observation-only clock outputs and no additional native-clock
 control triplets. `sim_keepalive` is wrapper timing-queue infrastructure only.
 The VIP must never register, drive, await, or treat it as testcase state.
+
+### DUT/VIP profile coordination
+
+The RTL and VIP are separate projects. The RTL root `CMakeLists.txt` selects the
+DUT profile from `rtl_profiles.cmake`; the VIP root `CMakeLists.txt` selects its
+matching compiled configuration (for example, `set(VIP_PROFILE P0)`). The VIP
+profile declarations in `src/dut_profiles.hpp` mirror the selected DUT generics.
+P0 has no synthesized RTS/CTS; P1 includes RTS/CTS. The functional wrapper port
+set is unchanged between these configurations.
+
+After selecting a different profile, rebuild the required VIP plugin with the
+existing build target. Confirm that its configuration matches the elaborated
+RTL. For testcase applicability, see the [coverage matrix](testcases/coverage_matrix.md).
+The VIP's compile-time validation and testcase summary do not independently
+establish RTL/VIP parameter agreement. The behavioral contract above remains
+unchanged.
 
 ### Simulator and plugin prerequisites
 

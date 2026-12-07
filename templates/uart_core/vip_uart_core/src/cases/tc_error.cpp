@@ -1,25 +1,3 @@
-// MIT License
-//
-// Copyright (c) 2024 Rovshan Rustamov
-//
-// Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the "Software"), to deal
-// in the Software without restriction, including without limitation the rights
-// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-// copies of the Software, and to permit persons to whom the Software is
-// furnished to do so, subject to the following conditions:
-//
-// The above copyright notice and this permission notice shall be included in all
-// copies or substantial portions of the Software.
-//
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-// SOFTWARE.
-
 #include "tc_error.hpp"
 
 #include <cstddef>
@@ -29,9 +7,12 @@
 
 #include "tc_utils.hpp"
 
-#include "../pindefs.hpp"
+#include "../agents/uart_core_intf/intf_types.hpp"
+#include "../dut_profiles.hpp"
+#include "../test_config.hpp"
 
 #include "vip_common/common/logger.hpp"
+#include "vip_uart/common/uart_params.hpp"
 
 namespace test {
 namespace {
@@ -328,18 +309,18 @@ TestBase::RunUserTask subcase_rx_overrun(Test& test) {
     co_await apply_error_config(test);
 
     const vip::uart::UartParams params = params_for_error_config();
-    const std::vector<std::uint8_t> data = make_bytes(RX_FIFO_DEPTH, 0x80u);
+    const std::vector<std::uint8_t> data = make_bytes(DUT.RX_FIFO_DEPTH, 0x80u);
 
     co_await test.core_intf.set_rx_ready(false);
     for (const std::uint8_t byte : data) {
         co_await send_rx_byte(test, byte, params);
     }
-    co_await wait_rx_fifo_status(test, RX_FIFO_DEPTH, false, true, "RX overrun prefill full");
+    co_await wait_rx_fifo_status(test, DUT.RX_FIFO_DEPTH, false, true, "RX overrun prefill full");
 
     const UartCoreEventCounts before = test.core_intf.event_counts();
     co_await send_rx_byte(test, 0xe1u, params);
     co_await expect_event_delta(test, before, 1u, 0u, 0u, 0u, "RX overrun extra frame");
-    co_await wait_rx_fifo_status(test, RX_FIFO_DEPTH, false, true, "RX overrun stayed full");
+    co_await wait_rx_fifo_status(test, DUT.RX_FIFO_DEPTH, false, true, "RX overrun stayed full");
 
     for (std::size_t i = 0u; i < data.size(); ++i) {
         co_await expect_rx_record(test,

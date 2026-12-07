@@ -1,37 +1,18 @@
-// MIT License
-//
-// Copyright (c) 2024 Rovshan Rustamov
-//
-// Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the "Software"), to deal
-// in the Software without restriction, including without limitation the rights
-// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-// copies of the Software, and to permit persons to whom the Software is
-// furnished to do so, subject to the following conditions:
-//
-// The above copyright notice and this permission notice shall be included in all
-// copies or substantial portions of the Software.
-//
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-// SOFTWARE.
-
 #include "tc_cfg.hpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include "tc_utils.hpp"
 
+#include "../agents/uart_core_intf/intf_types.hpp"
 #include "../pindefs.hpp"
+#include "../test_config.hpp"
 
 #include "vip_common/common/logger.hpp"
+#include "vip_uart/common/uart_params.hpp"
+#include "vip_uart/common/uart_types.hpp"
 
 namespace test {
 namespace {
@@ -180,24 +161,6 @@ TestBase::RunUserTask send_rx_byte(Test& test,
     co_return;
 }
 
-TestBase::RunUserTask wait_tx_frame(Test& test,
-                                    const std::size_t expected_count,
-                                    const unsigned timeout_cycles,
-                                    std::string label,
-                                    bool& observed) {
-    observed = false;
-    for (unsigned cycle = 0u; cycle < timeout_cycles; ++cycle) {
-        if (test.uart_peer_rx.observed_count(uart_tx_port_name) >= expected_count) {
-            observed = true;
-            co_return;
-        }
-        co_await test.utils.clock(1, 1);
-    }
-
-    test.scb.note_fail("tc_cfg: " + label + ": UART TX frame wait timed out");
-    co_return;
-}
-
 TestBase::RunUserTask check_uart_tx_idle_high(Test& test,
                                               const unsigned cycles,
                                               std::string label) {
@@ -215,44 +178,6 @@ TestBase::RunUserTask check_uart_tx_idle_high(Test& test,
     co_return;
 }
 
-TestBase::RunUserTask expect_tx_byte(Test& test,
-                                     const std::uint8_t push_data,
-                                     const std::uint8_t expected_data,
-                                     const vip::uart::UartParams& params,
-                                     std::string label,
-                                     vip::uart::UartFrame* observed_frame = nullptr) {
-    test.uart_peer_rx.clear_history(uart_tx_port_name);
-
-    vip::uart::UartFrame exp_frame{};
-    exp_frame.data = expected_data;
-    exp_frame.data_bits = params.data_bits;
-    exp_frame.stop_bits = params.stop_bits;
-    exp_frame.parity = params.parity;
-    test.scb_uart_stream.expect_frame(uart_tx_port_name, exp_frame);
-    test.scb_core.expect_tx_byte(expected_data);
-
-    co_await test.core_intf.push_tx_byte(push_data);
-
-    bool observed = false;
-    co_await wait_tx_frame(test,
-                           1u,
-                           params.frame_clks() + (params.bit_clks * 8u) + HANDSHAKE_TIMEOUT_CYCLES,
-                           label,
-                           observed);
-
-    const auto history = test.uart_peer_rx.get_history(uart_tx_port_name);
-    if (observed && !history.empty()) {
-        const vip::uart::UartFrame frame = history.back();
-        test.scb_core.observe_uart_tx_frame(frame);
-        if (observed_frame != nullptr) {
-            *observed_frame = frame;
-        }
-    }
-
-    co_await test.core_intf.wait_tx_idle(params.frame_clks() + HANDSHAKE_TIMEOUT_CYCLES);
-    co_return;
-}
-
 TestBase::RunUserTask expect_queued_tx_after_enable(Test& test,
                                                     const std::uint8_t expected_data,
                                                     const vip::uart::UartParams& params,
@@ -262,11 +187,11 @@ TestBase::RunUserTask expect_queued_tx_after_enable(Test& test,
     test.scb_core.expect_tx_byte(expected_data);
 
     bool observed = false;
-    co_await wait_tx_frame(test,
-                           1u,
-                           params.frame_clks() + (params.bit_clks * 8u) + HANDSHAKE_TIMEOUT_CYCLES,
-                           label,
-                           observed);
+    co_await tc_wait_tx_frame(test,
+                             1u,
+                             params.frame_clks() + (params.bit_clks * 8u) + HANDSHAKE_TIMEOUT_CYCLES,
+                             label,
+                             observed);
 
     const auto history = test.uart_peer_rx.get_history(uart_tx_port_name);
     if (observed && !history.empty()) {
@@ -327,7 +252,7 @@ TestBase::RunUserTask subcase_cfg_enable(Test& test) {
                        false);
 
     if (accepted) {
-        co_await expect_queued_tx_after_enable(test, 0x9eu, params, "cfg_enable restore TX");
+        co_await expect_queued_tx_after_enable(test, 0x9eu, params, "tc_cfg: cfg_enable restore TX");
     }
 
     co_await send_rx_byte(test, 0xa5u, params);
@@ -427,11 +352,11 @@ TestBase::RunUserTask subcase_cfg_tx_enable(Test& test) {
                        false);
 
     bool observed = false;
-    co_await wait_tx_frame(test,
-                           1u,
-                           params.frame_clks() + (params.bit_clks * 8u) + HANDSHAKE_TIMEOUT_CYCLES,
-                           "cfg_tx_enable restore",
-                           observed);
+    co_await tc_wait_tx_frame(test,
+                             1u,
+                             params.frame_clks() + (params.bit_clks * 8u) + HANDSHAKE_TIMEOUT_CYCLES,
+                             "tc_cfg: cfg_tx_enable restore",
+                             observed);
 
     const auto history = test.uart_peer_rx.get_history(uart_tx_port_name);
     if (observed && !history.empty()) {
@@ -463,7 +388,7 @@ TestBase::RunUserTask subcase_cfg_baud_inc(Test& test) {
                        true,
                        true,
                        false);
-    co_await expect_tx_byte(test, 0x55u, 0x55u, fast, "cfg_baud_inc fast", &fast_frame);
+    co_await tc_expect_tx_byte(test, 0x55u, 0x55u, fast, "tc_cfg: cfg_baud_inc fast", &fast_frame);
     co_await wait_core_idle(test, "cfg_baud_inc fast idle");
 
     vip::uart::UartFrame slow_frame{};
@@ -476,7 +401,7 @@ TestBase::RunUserTask subcase_cfg_baud_inc(Test& test) {
                        true,
                        true,
                        false);
-    co_await expect_tx_byte(test, 0xa5u, 0xa5u, slow, "cfg_baud_inc slow", &slow_frame);
+    co_await tc_expect_tx_byte(test, 0xa5u, 0xa5u, slow, "tc_cfg: cfg_baud_inc slow", &slow_frame);
 
     const double fast_duration =
         vip::common::ticks_to_ns(test, vip::common::delta_ticks(fast_frame.start_tick, fast_frame.end_tick));
@@ -526,11 +451,7 @@ TestBase::RunUserTask subcase_cfg_data_bits(Test& test) {
                            false);
 
         const std::uint8_t expected_tx = static_cast<std::uint8_t>(mode.tx_data & data_mask(bits));
-        co_await expect_tx_byte(test,
-                                mode.tx_data,
-                                expected_tx,
-                                params,
-                                "cfg_data_bits TX");
+        co_await tc_expect_tx_byte(test, mode.tx_data, expected_tx, params, "tc_cfg: cfg_data_bits TX");
 
         const std::uint8_t expected_rx = static_cast<std::uint8_t>(mode.rx_data & data_mask(bits));
         co_await send_rx_byte(test, mode.rx_data, params);
@@ -612,7 +533,7 @@ TestBase::RunUserTask subcase_cfg_parity_mode(Test& test) {
                            true,
                            true,
                            false);
-        co_await expect_tx_byte(test, 0x5au, 0x5au, params, "cfg_parity_mode TX");
+        co_await tc_expect_tx_byte(test, 0x5au, 0x5au, params, "tc_cfg: cfg_parity_mode TX");
     }
     co_return;
 }
@@ -636,7 +557,7 @@ TestBase::RunUserTask subcase_cfg_stop_bits(Test& test) {
                        true,
                        true,
                        false);
-    co_await expect_tx_byte(test, 0x66u, 0x66u, stop1, "cfg_stop_bits 1-stop TX", &stop1_frame);
+    co_await tc_expect_tx_byte(test, 0x66u, 0x66u, stop1, "tc_cfg: cfg_stop_bits 1-stop TX", &stop1_frame);
     co_await wait_core_idle(test, "cfg_stop_bits 1-stop idle");
 
     vip::uart::UartFrame stop2_frame{};
@@ -649,7 +570,7 @@ TestBase::RunUserTask subcase_cfg_stop_bits(Test& test) {
                        true,
                        true,
                        false);
-    co_await expect_tx_byte(test, 0x99u, 0x99u, stop2, "cfg_stop_bits 2-stop TX", &stop2_frame);
+    co_await tc_expect_tx_byte(test, 0x99u, 0x99u, stop2, "tc_cfg: cfg_stop_bits 2-stop TX", &stop2_frame);
 
     const double one_stop_duration =
         vip::common::ticks_to_ns(test, vip::common::delta_ticks(stop1_frame.start_tick, stop1_frame.end_tick));
@@ -679,33 +600,6 @@ TestBase::RunUserTask subcase_cfg_stop_bits(Test& test) {
     co_return;
 }
 
-TestBase::RunUserTask subcase_cfg_hw_flow_enable(Test& test) {
-    log_subcase("cfg_hw_flow_enable sanity");
-    co_await tc_local_reset(test);
-
-    const vip::uart::UartParams params = tc_uart_params_for(BASIC_BAUD_RATE);
-    co_await apply_cfg(test,
-                       BASIC_BAUD_RATE,
-                       UART_PARITY_NONE,
-                       UART_STOP_1,
-                       UART_DATA_8,
-                       true,
-                       true,
-                       true,
-                       true);
-
-    co_await test.uart_peer_rx.drive_cts_now(uart_tx_port_name, false);
-    co_await expect_tx_byte(test, 0x5cu, 0x5cu, params, "cfg_hw_flow_enable no RTS/CTS TX");
-
-    UartCoreStatus status{};
-    co_await test.core_intf.sample_status(status);
-    check_true(test, !status.cts_blocked, "cfg_hw_flow_enable asserted cts_blocked with HAS_RTS_CTS=0");
-    check_true(test, !status.rts_active, "cfg_hw_flow_enable asserted rts_active with HAS_RTS_CTS=0");
-
-    co_await test.uart_peer_rx.drive_cts_now(uart_tx_port_name, true);
-    co_return;
-}
-
 } // namespace
 
 TestBase::RunUserTask tc_cfg(Test& test) {
@@ -717,7 +611,6 @@ TestBase::RunUserTask tc_cfg(Test& test) {
     co_await subcase_cfg_data_bits(test);
     co_await subcase_cfg_parity_mode(test);
     co_await subcase_cfg_stop_bits(test);
-    co_await subcase_cfg_hw_flow_enable(test);
 
     if (!test.scb.case_has_failures()) {
         test.scb.note_pass("tc_cfg configuration behavior completed");

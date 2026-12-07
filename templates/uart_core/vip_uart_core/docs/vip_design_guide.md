@@ -1,27 +1,3 @@
-<!--
-MIT License
-
-Copyright (c) 2024 Rovshan Rustamov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
--->
-
 # RapidVPI reusable VIP design guide
 
 > This is the normative architecture for reusable RapidVPI/C++ coroutine VIP. Its scheduling
@@ -132,7 +108,8 @@ For a mature VIP:
 - keep new strict checks opt-in unless all established users require them;
 - reset new per-case state in `reset_case()`;
 - document changed defaults;
-- use typed runtime configuration so one compiled VIP can cover several DUT configurations.
+- use typed runtime configuration for reusable protocol agents and per-scenario settings;
+  a profiled DUT verification project selects its hardware configuration at compile time (Section 3.4).
 
 Deliberate early breaking cleanup is acceptable when establishing a policy source. Do not preserve
 misleading names such as `time_ns` for raw ticks.
@@ -428,11 +405,13 @@ For example, Questa `-onfinish stop` may leave an interactive GUI available whil
 through its normal path. `core::finishSimulation()` ends simulation; it does not prove PASS.
 
 A zero simulator, CMake, or launcher exit status proves only that execution terminated normally
-unless the project explicitly propagates scoreboard status. Every regression flow must consume one
-machine-readable final runner/scoreboard result and classify any non-zero failed-case or fail-event
-count as failure. Prefer propagating that result to a non-zero process status when the surrounding
-flow supports it; otherwise the regression driver must parse the final status explicitly. Never let
-`Built target ...`, `$finish`, or exit code zero override `[SCB][TOTAL] ... failed>0`.
+unless the project explicitly propagates verification status. A regression flow must consume the
+final authoritative Runner result (`[RUNNER][TOTAL]` for profiled projects), account for
+scoreboard/infrastructure failures, and reject a missing or non-PASS final result. Prefer propagating
+failure to a non-zero process status when the surrounding flow supports it; otherwise the regression
+driver must parse the final status explicitly. Never let `Built target ...`, `$finish`, or exit code
+zero override a verification failure. The final summary must be emitted before termination, after
+all verdict-affecting work (Section 10).
 
 ---
 
@@ -553,10 +532,37 @@ inline constexpr unsigned TID_BITS = 4u;
 inline constexpr bool USE_RGMII = true;
 ```
 
-For CMake/elaboration values, use `configure_file()` to generate a small header of typed
-`inline constexpr` values.
-Use `#if/#ifdef` only for genuine source exclusion, not ordinary configuration spread through
-agents, scoreboards, pin definitions, and tests.
+Distinguish DUT hardware profiles from runtime protocol configuration and verification
+settings. For a profiled DUT verification project (`vip_*` with project-owned testcases),
+use the following lean convention, not a generated configuration header:
+
+- Root `CMakeLists.txt` selects the active profile using a normal variable such as
+  `set(VIP_PROFILE P0)` and propagates `add_compile_definitions(VIP_DUT_PROFILE=${VIP_PROFILE})`
+  before relevant targets/subdirectories. All plugin translation units must agree on the selection.
+- `src/dut_profiles.hpp` declares typed `constexpr` profile objects, including each profile's
+  name and DUT generic values, and binds the active `DUT` reference to
+  `profiles::VIP_DUT_PROFILE`. Missing or unknown selections must fail compilation.
+- `src/pindefs.hpp` owns DUT hierarchy/signal names, fixed and derived interface widths, and
+  constraints directly protecting those widths. It is not an umbrella configuration or utility header.
+- Optional `src/test_config.hpp` owns shared verification environment settings (e.g. clock,
+  operating rates, timeouts and logical agent identifiers), derived constants and justified
+  compile-time safeguards. Group user-adjustable settings first; use concise section comments
+  and keep `static_assert` checks close to, and where necessary before, the arithmetic they guard.
+  Derive equivalent settings from one authoritative value rather than duplicating it.
+- `src/cases/tc_utils.hpp/.cpp` owns shared testcase operations; project-specific wiring factories
+  used only by the `Test` constructor can remain private in `src/test.cpp`. Interface encodings
+  belong with their interface types. Agents and scoreboards must not depend on testcase utilities.
+
+The build selects one profile-specific shared library using the existing targets and artifact
+locations. A nested backend build using the same root `CMakeLists.txt` reads the same selection.
+Rebuild the exact plugin after changing profile. The RTL and VIP projects remain independently
+buildable; select matching RTL and VIP generic configurations before simulation. Compile-time
+validation does not prove that the loaded plugin matches the elaborated RTL.
+
+No generated profile header, profile-management scripts, new build targets, or automated profile
+regression is required for this convention. Use `#if/#ifdef` only for genuine source exclusion or
+required compile-definition diagnostics, not ordinary configuration spread through agents,
+scoreboards, pin definitions and tests. Reusable protocol packages retain typed runtime settings.
 
 ### 3.5 Wide and packed values
 
@@ -1273,9 +1279,13 @@ DUT event. Remove the extra expectation/observation path.
 src/test.cpp                 thin orchestration and runner hooks
 src/test.hpp                 Test-owned agents/scoreboards/clocks
 src/init.cpp                 VPI net registration
-src/pindefs.hpp              typed top-level names/widths/DUT constants
-src/cases/tc_utils.hpp/.cpp  shared bounded scenario helpers
-src/cases/tc_name.hpp/.cpp   registration and testcase body
+src/dut_profiles.hpp        DUT generics and compile-time profiles (profiled projects)
+src/pindefs.hpp             DUT hierarchy, signal names and interface widths
+src/test_config.hpp         optional shared verification settings and derived constants
+src/cases/tc_utils.hpp/.cpp shared bounded scenario helpers
+src/cases/tc_name.hpp/.cpp  registration and testcase body
+docs/testcases/coverage_matrix.md  testcase objectives and profile applicability
+docs/testcases/tc_name.md          individual testcase specification
 ```
 
 Each testcase performs its required reset/precondition, configures APIs, enqueues commands, waits
@@ -1346,9 +1356,32 @@ and a short bounded edge observation around the expected transition. Never use h
 ### 9.3 Case selection is not build membership
 
 The normal `.so` contains all normal testcase sources and registrations. Temporary isolation
-changes only the execution plan, for example by commenting a `smoke_plan.emplace_back(...)` line.
-Do not remove sources from CMake, includes, or `register_tc_*()` calls unless an explicitly requested
-special one-off build requires it.
+changes only the explicit execution plan (`runner.set_plan()`), for example by commenting a
+case name out of its initializer list. Do not remove sources from CMake, includes, or
+`register_tc_*()` calls unless an explicitly requested special one-off build requires it.
+
+For profiled DUT projects, declare the testcase's intended/qualified profile names explicitly
+in its registration header (`tc_name.hpp`), using the generic case registration helper. For example:
+
+```cpp
+vip::common::add_case(test.runner, name, tags, enabled_by_default,
+                      [&test]() -> TestBase::RunUserTask { return tc_name(test); },
+                      {"P0", "P1"});
+```
+
+Pass the compiled profile name to the Runner once (`runner.set_profile(DUT.NAME)`). Retain a
+single full plan independent of profile. Applicability is static registration metadata, not a
+capability predicate or conditional branch in the testcase body. DUT generic values may still
+parameterize actual stimulus and expectations. Adding a new profile does not automatically
+qualify existing explicitly restricted cases; update their declared lists after engineering review.
+Legacy unrestricted registrations may remain supported for unprofiled consumers.
+
+The Runner checks profile membership before invoking any per-case hook or coroutine factory.
+Selected incompatible cases are recorded as N/A and consume no testcase simulation activity.
+Omitted cases have no execution, summary entry or count. An explicitly empty plan selects zero
+cases; it must not fall back to the default-enabled set. In profiled explicit plans, an omitted
+or incompatible prerequisite must not be automatically inserted; reject invalid dependencies
+rather than silently changing selection. Keep testcase documentation and executable metadata aligned.
 
 ### 9.4 Scenario activation and non-vacuity
 
@@ -1471,7 +1504,12 @@ runner.set_after_case_hook([this](const Runner::CaseDesc&) {
     scb_rules.end_case_check(false);
     scb.end_case();
     scb.print_case_summary();
-    scb.print_total_summary();
+});
+
+// The Runner obtains the verdict after end-of-case checks and accounts for
+// any subsequent infrastructure failure before finalizing it.
+runner.set_case_result_hook([this](const Runner::CaseDesc&) {
+    return !scb.case_has_failures();
 });
 
 runner.set_between_case_hook([this](const Runner::CaseDesc& c)
@@ -1481,10 +1519,34 @@ runner.set_between_case_hook([this](const Runner::CaseDesc& c)
 });
 
 runner.set_after_all_hook([this]() {
+    // Reporting-only/final non-verdict-affecting cleanup here.
+    scb.print_total_summary();
     final_trace_cleanup();
     core::finishSimulation();
 });
 ```
+
+Profile-aware Runner reporting owns exactly one final result per selected testcase. PASS/FAIL
+must reflect actual scoreboard verdicts and relevant infrastructure failures, not coroutine
+completion or printed messages. N/A is profile incompatibility; NOT_RUN identifies selected
+applicable work that could not start after an interruption. Preserve per-case diagnostics and
+print cumulative scoreboard totals once. For profiled runs require an authoritative result hook;
+legacy unprofiled consumers may retain their existing behavior.
+
+Emit one final testcase table, counts and overall result before the terminating `after_all` hook.
+All verdict-affecting checks and bounded cleanup must complete before that result is finalized;
+move such work earlier if necessary. A failure, invalid plan, missing verdict, interrupted
+applicable case, or zero executed cases must prevent overall PASS. N/A alone is not a failure.
+Omitted cases are absent from all counts. For future regression consumption, emit one stable
+`[RUNNER][TOTAL]` record, for example:
+
+```text
+[RUNNER][TOTAL] profile=P0 selected=3 executed=2 passed=2 failed=0 not_applicable=1 not_run=0 result=PASS
+```
+
+A missing final record after external termination is not a successful run. No automated regression
+or parser is mandated by this reporting convention. The hook example is the intended additive
+profile-aware API; confirm concrete signatures against the installed `vip_common` revision.
 
 Agents document reset behavior for active and queued commands, drive outputs to safe idle when
 required, clear low-level active state, avoid ambiguous stale tickets, and expose reset-during-
@@ -1677,8 +1739,21 @@ Project clock documentation distinguishes requested controller timing from obser
 edges, states which tests qualify physical periods/phase, and identifies every backend-specific
 shared-library artifact consumed by simulation launchers.
 
-Directed stress-case documentation states the mechanism, required activation witnesses,
-concurrent participants, monitor arming, derived budgets, and ledger fields.
+For DUT verification projects, keep testcase specifications in `docs/testcases/`, not a duplicate
+`src/cases/README.md`. Use `coverage_matrix.md` as the single entry point, linking each registered
+`tc_name` to `tc_name.md` and listing its concise verification objective and explicit applicable
+DUT profiles. Applicability is planned coverage, not proof of passing simulation. Keep the matrix,
+individual specification and executable registration metadata consistent.
+
+Each testcase specification states its objective, applicable profiles, preconditions, verification
+scenarios/stimulus, and observable pass criteria, including relevant activation witnesses. Existing
+cases may be back-annotated concisely; new cases should be specified to the detail needed for
+implementation and review. Keep DUT behavior authoritative in `user_guide.md` and generic
+engineering rules in this guide. Testcase documentation describes verification intent, not a
+line-by-line code transcription. Update it when intent or applicability changes; do not claim
+unimplemented or unqualified coverage. Directed stress-case documentation states the mechanism,
+required activation witnesses, concurrent participants, monitor arming, derived budgets, and ledger
+fields as applicable. Actual outcomes belong to simulation results, not the coverage matrix.
 
 ### 13.2 Creation checklist
 
@@ -1699,18 +1774,19 @@ Before calling a new or reworked `vip_xxx` complete:
 7. **Scoreboards:** define functional versus rules checks, raw-tick APIs, strictness, exactly one
    expectation creator, one terminal observer, and end-of-case checks.
 8. **Build:** use unique PIC object targets under the parent `.so`; retain complete normal testcase
-   source and registration membership; identify and rebuild the exact backend-specific plugin loaded
-   by each simulator flow.
+   source and registration membership; select the compile-time DUT profile where applicable;
+   identify and rebuild the exact matching backend-specific plugin loaded by each simulator flow.
 9. **Tests:** configure/arm first, enqueue all contenders before waiting, use derived bounds, stop
    dependent work on timeout, and require non-vacuity.
 10. **Lifecycle:** check outstanding expectations before bounded cancellation/reset; prove quiescence
     with required clocks running; isolate per-case knobs/history/tickets.
 11. **Finish:** call `core::finishSimulation()` once from project `after_all`, after final cleanup;
     never treat finish/exit alone as PASS, and ensure the regression driver consumes the final
-    machine-readable scoreboard result.
+    machine-readable Runner result (or legacy authoritative scoreboard result).
 12. **Qualification:** focused hostile ordering, full affected/reference regressions, activation and
     normalized ledgers, first-divergence analysis, diagnostic removal, final reruns.
-13. **Documentation:** update ownership, timing, completion, examples, limits, and checklist.
+13. **Documentation:** update ownership, timing, completion, examples, limits, and checklist;
+    for DUT projects, maintain `docs/testcases/coverage_matrix.md` and each `tc_name.md`.
 14. **Evolution:** prefer enums, one-shot APIs, trace/history hooks, and backward-compatible
     constructors once stable.
 15. **Restraint:** implement the smallest correct first version; add hooks only where they avoid
@@ -1798,7 +1874,10 @@ Do not:
 - name raw ticks as ns, hand-convert ticks, call internal time helpers, or scatter raw VPI time;
 - use obsolete implicit-unit APIs such as `getCoWrite(0)`, `getCoRead(0)`, `getCoWrite(10.0)`, or
   `getTime()`;
-- use `#define` for ordinary typed C++ configuration;
+- use `#define` for ordinary typed C++ configuration instead of typed constants; the single
+  CMake-supplied compile definition selecting a DUT profile is an intentional exception;
+- infer testcase applicability from DUT capability predicates or silently include omitted cases;
+- treat N/A or missing final results as evidence of successful verification;
 - add random behavior without a reproducible seed;
 - turn strict new checks on by default and silently break stable users;
 - drive one clock from both protocol code and `Clock`, control a DUT-generated clock, omit actual

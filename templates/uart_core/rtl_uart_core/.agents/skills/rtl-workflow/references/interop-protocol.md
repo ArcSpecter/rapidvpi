@@ -1,27 +1,3 @@
-<!--
-MIT License
-
-Copyright (c) 2024 Rovshan Rustamov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
--->
-
 # RTL/VIP Interop Protocol v1 — RTL Side
 
 This reference defines the RTL side of the optional coordinated RTL/VIP workflow.
@@ -38,11 +14,11 @@ Standalone RTL behavior remains unchanged when coordinated mode is not active.
 
 ## Workspace model
 
-Codex is started from the RTL project root:
+The active provider is started from the RTL project root:
 
 ```text
 <workspace>/
-├── rtl_<project>/          <- current RTL Codex working directory
+├── rtl_<project>/          <- current RTL working directory
 ├── vip_<project>/          <- separate VIP trust domain
 └── interop/                <- temporary runtime synchronization area
 ```
@@ -69,7 +45,7 @@ The RTL workflow MUST NOT create, modify, rename, delete, or replace files insid
 
 Absence of `../interop/vip_to_rtl/` or its `status.json` is normal and means the VIP side has not published state yet.
 
-Only the main RTL Codex thread performs interop filesystem operations. Specialist workers do not write interop state.
+Only the RTL orchestrator performs interop filesystem operations. Specialist workers do not write interop state.
 
 ## RTL-owned runtime layout
 
@@ -137,7 +113,7 @@ Rules:
 
 ## Waiting/polling
 
-The RTL and VIP Codex sessions never directly invoke or message each other. Filesystem publication is the only coordination mechanism in protocol v1.
+The RTL and VIP sessions never directly invoke or message each other. Filesystem publication is the only coordination mechanism in protocol v1.
 
 When waiting for VIP, periodically re-read:
 
@@ -359,7 +335,7 @@ PASS
 
 FAIL
   ↓
-rtl_rework / FAILURE_REWORK
+appropriate rtl_rework tier / FAILURE_REWORK
   ↓
 RTL_AUTO_REWORK_APPLIED
   └── compile/lint/sim again
@@ -396,13 +372,7 @@ Do not create or update `../interop/` merely because an ordinary standalone RTL 
 
 ## Sandbox bootstrap
 
-Project `.codex/config.toml` grants the neutral sibling runtime root as an additional workspace-write root. Because relative paths in project config resolve from `.codex/`, the RTL project uses:
+This optional legacy protocol is inactive by default. RTL flow v1 does not automatically grant extra workspace write roots. Use native provider permissions to authorize only the neutral interop operations required by an explicitly requested coordinated task. For Codex, the previous protocol's optional narrow workspace-write root was `../../interop` relative to `.codex/config.toml`; do not add it automatically or grant the whole parent workspace. For Claude Code, use its native permission mechanism for the specific operation. No provider-specific permissions change expands workflow authority. RTL writes only `../interop/rtl_to_vip` and reads `../interop/vip_to_rtl`; the exact published opaque `.so` hash check is permitted only in active coordinated mode. Do not inspect any VIP internals.
 
-```toml
-[sandbox_workspace_write]
-writable_roots = ["../../interop"]
-```
 
-Workflow authority remains narrower than filesystem capability: RTL writes only `../../interop/rtl_to_vip` and reads `../../interop/vip_to_rtl`. The sibling `vip_*` repository is not writable through this setting.
-
-If a host-managed sandbox refuses creation of the configured root before it exists, request approval only for the exact one-time bootstrap `mkdir -p ../interop/rtl_to_vip/issues` operation. Do not ask the user to pre-create interop manually and do not grant the whole workspace parent as writable.
+If the host refuses creation of the neutral runtime root, request approval only for the exact one-time bootstrap `mkdir -p ../interop/rtl_to_vip/issues` operation. Do not ask the user to pre-create interop manually and do not grant the whole workspace parent as writable.

@@ -1,98 +1,63 @@
-<!--
-MIT License
+# VIP project agent rules — flow v1
 
-Copyright (c) 2024 Rovshan Rustamov
+This repository uses one provider-neutral VIP workflow. The main session is the orchestrator; the only specialist role is `vip_engineering`. Apply `.agents/skills/vip-workflow/SKILL.md` and its linked role contract. A specialist follows the same policy but does not act as orchestrator.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+## Model and delegation policy
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
--->
-
-# VIP project agent rules
-
-This repository uses the local `vip-workflow` skill for VIP testcase development and final `.so` preparation.
+- Codex: orchestrator and `vip_engineering` use `gpt-6.2-sol`, `high`.
+- Claude Code: orchestrator and `vip-engineering` use `claude-sonnet-5-5`, `high`.
+- No advanced tier, automatic escalation to another model, integration worker, infrastructure worker, built-in substitute, fork, agent team, or nested delegation. Escalation means reporting a blocker to the user, who may provide revised instructions.
+- Only the orchestrator delegates. At most one specialist is active at a time, in the same repository and build context. Use a fresh named worker per testcase requiring engineering; shared-only tasks may receive one explicitly bounded assignment. Finish/close the previous worker before starting another. Never have two writers editing concurrently.
+- Use project-native configuration and permissions. If the requested model/effort or named delegation is unavailable or overridden, report the discrepancy and stop the affected work; do not silently substitute or change accounts, providers, usage credits or payment settings. Do not infer the effective model solely from configuration when runtime evidence contradicts it.
 
 ## Non-negotiable boundary
 
-- This flow exists to edit/compile VIP code and produce a VIP `.so` only.
-- NEVER run RTL simulation from this workflow.
-- NEVER inspect/read/search/modify sibling `rtl_*` repositories or RTL source.
-- NEVER change expected testcase behavior merely to make a DUT pass.
-- Make only changes required by the user's request. Do not refactor, optimize, modernize, clean up, rename, or alter unrelated code/APIs/files.
+- Engineering scope is exclusively the current `vip_*` repository, including its checked-out `ext/` dependencies when needed and authorized. All DUT-specific knowledge comes from local documented contracts or explicit user-provided requirements/evidence. The user and upstream planning session, not this workflow, reconcile RTL and VIP requirements.
+- NEVER inspect, read, search, list, traverse, copy, or modify a sibling `rtl_*` repository or any RTL source, including wrapper HDL, RTL documentation, scripts, build artifacts and configuration. Do not obtain that information indirectly through Git, shell commands, links, other agents, connectors, external repositories or parent-directory scans. Resolve paths without following external project symlinks. Normal compiler/toolchain and installed library access for the local C++ build is permitted; it is not permission to inspect RTL or unrelated projects. Do not inspect installed RapidVPI headers to derive design rules; use the local guide and supported APIs.
+- NEVER run simulation, RTL testbenches, or simulation regressions with Questa, VVP, Verilator, or any other simulator. Never load or execute the generated `.so`. Only inspect user-supplied simulation evidence within the authorized task/local repository. Do not add or change simulator-finish/completion behavior.
+- NEVER derive expected behavior from actual DUT output or weaken a testcase merely to make it pass. Report ambiguous, missing, inconsistent or infeasible requirements; do not guess behavior or silently rewrite the contract. Do not change unrelated APIs, tests, files, settings or external dependencies. No speculative cleanup/refactor, dependency upgrades or Git submodule operations.
+- Honor explicit read-only, planning, pause and modification scope. Read applicable local nested `AGENTS.override.md` (if nonempty, preferred) or `AGENTS.md` when first entering that subtree; nested instructions cannot relax the workflow boundary. Honor applicable provider-specific local instructions without entering other projects.
 
+## Engineering authority
 
-## Clock-control rule
+- `docs/user_guide.md`: authoritative local DUT interface and behavioral contract, including exposed clock/control/status nets. Never use an RTL project's guide instead.
+- `docs/vip_design_guide.md`: normative reusable VIP architecture, RapidVPI API and phase/ownership rules, testcase construction, scoreboards, non-vacuity, reset, and lifecycle. Its simulation qualification prescriptions describe evidence required for functional closure outside this workflow; they do not authorize simulator execution here.
+- `docs/testcases/coverage_matrix.md` and `docs/testcases/tc_*.md`: verification objectives, explicit profile applicability and individual testcase specifications. Read the matrix and relevant testcase documents when present; use existing local plans (`docs/verification_plan.md`, `docs/verification/common.md`, etc.) or the user-designated plan for legacy projects. Do not invent missing requirements or migrate a legacy layout without authorization.
+- Existing local `ext/vip_*` APIs and project-local code are implementation resources, not authority for DUT semantics. Prefer reuse and the smallest necessary support extension. If a requested scenario conflicts with its plan, the user guide, or the design guide, report the exact conflict before changing behavior.
+- For documented native external-clock controls, use `vip::common::Clock` from `vip_common` and the local user guide's actual clock/control/status mapping. The design guide governs construction and operation. Never manually toggle an owned clock or control DUT-generated clocks; these are observation-only. Do not inspect `dut_wrapper.sv` to discover clock nets. Missing mapping is a specification blocker.
 
-When the RTL simulation top exposes native clock controls through `dut_wrapper.sv`, project verification code shall use `vip_common::Clock` for those externally owned clocks.
+## Source organization and reusable API compatibility
 
-Do not manually generate or toggle those clocks from testcase or protocol-agent code.
+Keep changes lean, cohesive and within established file responsibilities. These rules bind both the orchestrator and specialist; authorization to implement a feature is not authorization to invent a new file layout. Inspect existing code and consumers before adding helpers or files. Reuse existing functionality, avoid duplicate implementations and unnecessary wrappers/abstractions, use direct includes, and keep headers short. Do not perform unrelated cleanup merely to conform older code to this layout.
 
-Use:
+- **`scripts/`:** the entire directory is standardized, DUT-independent build and regression infrastructure. Ordinary project creation, verification engineering, compilation and execution of compilation-only regression targets leave it unchanged. Modifying, adding, deleting, renaming or relocating any file or directory under `scripts/` requires explicit prior user authorization for the specific change. Keep DUT-specific logic out of `scripts/`. Do not bypass these restrictions with alternate build scripts, helper executables, additional build targets or other build mechanisms elsewhere in the repository. Copy the entire directory verbatim when creating a VIP project. Adapt the root and project-specific `CMakeLists.txt` files, DUT profiles, interfaces, verification sources and external dependencies within the authorized scope.
+- **`src/cases/`:** the only source files allowed are `tc_utils.hpp/.cpp` and the `tc_<name>.hpp/.cpp` pair for each actual registered testcase (including an authorized new testcase); retain existing build-control files such as `CMakeLists.txt`. No auxiliary helper headers/sources, testcase fragments, extra utility files, subdirectories or new README files. Reuse by multiple testcases belongs in `tc_utils.hpp/.cpp`, not in a separate helper file or another testcase's header. Code specific to one testcase belongs in its own pair; implementation-local helpers normally stay in its `.cpp`, but concise declarations, types, constants or small helper definitions reused within that pair may live in its `.hpp`. The same principle applies within the `tc_utils` pair. Keep existing registration metadata in the testcase header, and avoid bloating headers or creating cross-testcase dependencies. Move genuinely shared logic into `tc_utils` rather than copying it; do not extract one-off code gratuitously.
+- **Top-level `src/`:** do not create new files (including new utility/configuration headers) without explicit user approval. Modify existing files only as required by their responsibilities: `dut_profiles.hpp` owns DUT generics and compile-time profile declarations; `pindefs.hpp` owns DUT hierarchy, net names and fixed/derived interface widths; optional `test_config.hpp` owns shared verification settings, derived values and necessary compile-time `static_assert` safeguards (clear sections, editable settings first, checks near protected calculations); `test.hpp` owns the Test declaration and environment members; `test.cpp` owns environment construction/wiring, background tasks, logging, lifecycle hooks, registration and explicit execution plan; existing `init.cpp` owns net registration. Prefer direct aggregate initialization for simple one-time agent configuration and concise section comments for logical groups; use private construction helpers only when warranted. Do not use these files as general-purpose helper containers or move testcase utilities into lower layers. Keep the master profile selection in root `CMakeLists.txt` for projects using the established profile architecture.
+- **Project-specific support:** when nonstandard DUT behavior genuinely requires a local interface agent, monitor, reference model, utility or scoreboard, use the appropriate `src/agents/`, `src/scoreboard/` or `src/common/` subtree, following the existing naming and build conventions. New focused files/subdirectories there are permitted within authorized engineering scope when existing code cannot reasonably serve the purpose; no speculative layers or catch-all helpers. Local agents and scoreboards must not depend on `src/cases/`. Prefer a reusable interface agent and its own checker when one already exists in `ext/vip_*`; configure it through supported APIs rather than duplicate protocol mechanics/checks in local code. Keep DUT-specific behavior out of reusable protocol libraries.
+- **Shared dependencies:** `ext/vip_common` and protocol `ext/vip_*` libraries (e.g. `vip_axis`, `vip_uart`) may be changed only when genuinely needed and authorized. Add features/knobs additively: preserve existing public calls, types, initialization patterns, defaults and observable behavior; make new behavior explicitly opt-in with backward-compatible defaults. Consider existing positional and designated aggregate initializers, overload resolution, signal ownership and checker semantics. Do not silently weaken checks or change existing defaults, remove/rename APIs, fork a reusable agent, or perform a breaking redesign. Review affected local callers and report the public API/default change, compatibility rationale and remaining cross-project validation; never access other projects to prove compatibility. A breaking or wider change, new dependency, or file-layout exception requires separate explicit user authorization; no dependency upgrades or Git submodule operations.
+- **Testcase documentation:** in projects using `docs/testcases/`, each actual `tc_<name>` has a matching `tc_<name>.md`; `coverage_matrix.md` indexes objectives and applicable profiles, not simulation verdicts. Maintain these documents when adding or changing testcase intent/applicability, consistent with the registration metadata. Do not create duplicate testcase documentation under `src/cases/`. Preserve the existing DUT contract and unrelated documentation.
 
-- the RTL `user_guide.md` to determine which clocks and `sim_*` control/status nets are exposed;
-- `vip_design_guide.md` for the standard `vip_common::Clock` construction and operation rules.
+Before editing, resolve the appropriate destination and reuse strategy; if no permitted location fits, report the proposed path and reason and obtain authorization rather than creating a workaround. Before accepting an assignment or declaring readiness, review the changed paths (including new/untracked files) against this policy and verify any shared API extension is additive. Report exceptions/blockers; compilation alone does not establish organization or compatibility compliance.
 
-DUT-generated clocks remain observation-only.
+## Selection and compilation are distinct
 
-## Testcase selection rule
+- In profile-aware projects, the active DUT profile is fixed at compilation; every testcase explicitly declares its qualified profile name(s) in its own registration header. No capability-based applicability predicates or automatic qualification of new profiles. All normal testcase sources, includes and registrations remain compiled/registered for every profile. One explicit `runner.set_plan()` normally includes all registered cases, independent of profile. The Runner reports selected applicable cases PASS/FAIL and selected incompatible cases N/A without invoking their lifecycle; manually omitted cases neither run nor appear in the summary/counts. Selection changes only the plan. Preserve existing legacy selection/applicability mechanisms in unconverted projects unless migration is authorized.
+- Never remove/comment out `tc_*.cpp` CMake entries, includes or `register_tc_*()` calls merely to disable a testcase. Only an explicitly requested specialized build may exclude implementations/registrations.
+- Compile checking one or many existing cases requires one normal complete build per distinct requested build configuration, not a selection change and build per case. A complete build checks compile/link membership, not runtime correctness. Confirm requested tests are members of the relevant normal build; report missing membership rather than claiming they compiled.
+- Preserve the active mode/profile/generic/define structure and existing manual selections. Change execution selection only when requested as a deliverable; for an authorized full plan in a profile-aware project include all registered testcases, not just those applicable to the active profile. Do not temporarily isolate each engineering testcase.
 
-When the user asks to disable, isolate, or select testcases, control execution through the runner testcase plan only.
+## Established testcase logging and run reporting
 
-Typical temporary disable:
+- Reuse the project's existing `vip_common` logger, scoreboard/checker APIs, and diagnostic style (e.g. `note_info`, `note_pass`, `note_warn`, `note_fail` where provided). Testcases report meaningful scenario/check outcomes through those APIs; protocol agents and their scoreboards own protocol checks. Do not add a parallel logging/reporting framework, raw console-based verdicts, private pass/fail counters, custom result tables, new report formats or redundant success messages. Preserve print masks, verbosity controls and verification failure propagation. Do not mistake an informational message or a completed coroutine for a passing testcase.
+- In profile-aware projects, the existing Runner owns applicability, execution, authoritative per-case verdicts and the final run summary. Preserve the established before/after-case checks, verdict hook, cumulative scoreboard reporting and final-report/termination ordering. Selected incompatible cases are N/A without testcase lifecycle activity; omitted cases have no row or count; interrupted applicable cases are NOT_RUN, not N/A. Keep the existing PASS/FAIL/N/A summary, counts and single `[RUNNER][TOTAL]` record (where implemented), including its format and field semantics. Do not print a testcase's final verdict independently, reset/report cumulative totals per testcase, alter summary output or change simulator completion merely to implement a new testcase. Do not report overall PASS for zero executed cases, failures, incomplete runs or missing verdicts.
+- Legacy projects retain their existing logging, scoreboard and Runner contracts until explicitly authorized to migrate. If existing infrastructure is insufficient, report the gap and seek authorization for a narrowly scoped compatible extension instead of inventing testcase-local reporting.
 
-```cpp
-// smoke_plan.emplace_back("tc_random_stress");
-```
+## Responsibilities and completion
 
-The normal VIP build shall continue to contain the complete testcase implementation and registration set.
+**Orchestrator:** classify intent, resolve mode and plans, delegate engineering, validate scope/results, perform routine CMake/configuration/registration/dependency integration, set requested runner plan, execute normal builds, verify exact artifact and report evidence. Do not write substantive verification engineering as a substitute for a worker. Routine registration here means wiring existing testcase declarations/registration calls, not inventing testcase behavior or profile policy.
 
-Do not remove or comment out:
+**Specialist:** implement, repair or analyze assigned testcase/shared VIP engineering, including genuinely necessary reusable agents, monitors, reference models, scoreboards and RapidVPI helpers. Return changed paths, rationale, required integration, and blockers. Do not select testcases, invoke builds, run simulation, change flow settings or delegate. The orchestrator executes builds and returns attributed compile/link diagnostics for engineering repair if authorized.
 
-- `tc_*.cpp` files from CMake;
-- testcase headers/includes;
-- `register_tc_*()` calls;
+`COMPILE_ONLY` uses zero workers. The orchestrator may execute the existing `vip_questa_regression` and `vip_verilator_regression` targets directly when requested. These are compilation-only operations and do not authorize changes to testcase selection, `runner.set_plan()`, qualification metadata, DUT profiles or verification behavior. `DEVELOPMENT` uses fresh sequential named workers only for actual engineering; the orchestrator integrates and builds after each completed engineering assignment. Report unresolved blockers to the user, not to an advanced agent. Pure discussion/read-only planning does not imply edits or builds. See the shared skill for exact routing and result contracts.
 
-merely to disable or isolate a testcase.
-
-Only exclude testcase implementations from compilation or registration when the user explicitly requests a specialized build that does so. Otherwise, testcase selection means changing only the runner execution plan.
-
-## Architecture
-
-Classify the request semantically into exactly one of two paths.
-
-### COMPILE_ONLY
-
-Use when the requested `tc_*` implementations already exist and the user asks only to compile, compile-check, enable/select testcases, prepare a `.so`, prepare a testcase subset, or prepare a full regression `.so`.
-
-- The main coordinator performs testcase selection and normal project builds directly.
-- Do NOT start `vip_testcase` workers.
-- Do NOT start a `vip_integration` worker.
-- If individual testcase compile checks are requested, select each requested testcase through the runner execution plan and build it sequentially in the same normal build tree.
-- If only a final `.so` is requested, select exactly the requested final testcase set in the runner execution plan and build it directly; do not perform unnecessary individual compile checks.
-- Final selection can be one testcase, an explicit subset, or all testcases applicable to the requested DUT mode.
-- Intermediate `.so` files are disposable and may overwrite the same normal build artifact.
-- If compilation shows that testcase/shared-VIP source must be changed, stop and report the failure unless the user also authorized DEVELOPMENT work.
-
-### DEVELOPMENT
-
-Use only when the user asks to implement, add, develop, fix, repair, rework, or change testcase/shared-VIP behavior.
-
-- Use one fresh `vip_testcase` worker per requested/applicable `tc_*` that requires engineering work.
-- Workers run strictly sequentially in the same project repository; repository state persists, worker context does not.
-- Each testcase worker selects only its own `tc_*` in the runner execution plan and comments/removes the other active-mode plan entries only; it must not remove testcase sources from CMake or remove `register_tc_*()` registrations. It implements/fixes only the assigned testcase and genuinely required shared support, and must compile the normal project `.so` successfully.
-- After actual testcase-development work, use one fresh `vip_integration` worker only when a retained final `.so` selection/build is requested.
-- Final selection can be one testcase, an explicit subset, or all testcases applicable to the requested DUT mode.
+A successful build plus the correct artifact is compile-ready only. No simulation PASS, regression qualification, coverage closure or verified DUT claims without separate supplied evidence; distinguish any external evidence from checks performed here. Do not create per-test builds, worktrees, intermediate artifact archives, report files or helper services by default. Preserve unrelated edits, stop safely on blockers, and report what remains unverified.

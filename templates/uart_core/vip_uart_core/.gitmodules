@@ -1,0 +1,7 @@
+[submodule "ext/vip_common"]
+	path = ext/vip_common
+	url = ssh://r2com@192.168.88.252:/volume1/homes/r2com/git/vip_lib/vip_common.git
+	branch = master
+[submodule "ext/vip_uart"]
+	path = ext/vip_uart
+	url = ssh://r2com@192.168.88.252:/volume1/homes/r2com/git/vip_lib/connectivity/uart/vip_uart.git

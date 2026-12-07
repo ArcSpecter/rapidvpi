@@ -1,27 +1,3 @@
-<!--
-MIT License
-
-Copyright (c) 2024 Rovshan Rustamov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
--->
-
 # UART Core Design Guide
 
 ---
@@ -1158,9 +1134,10 @@ Codex should implement the design so these behaviors can be verified later.
 
 The synthesizable product top remains `uart_core`. Simulation uses the root-level
 `dut_wrapper.sv` file and elaborates `dut_wrapper`, which instantiates exactly one
-`uart_core` as `u_dut`. The wrapper is simulation-only, is compiled separately
-from `RTL_SOURCES`, and must remain absent from synthesis and reusable-IP export
-manifests such as `scripts/cmake/questa_modules.cmake`.
+`uart_core` as `u_dut`. Both simulators use the local design source list in
+`scripts/cmake/rtl_sources.cmake`, which parent CMake projects also import. The
+simulation targets compile the wrapper after `RTL_SOURCES`. The wrapper is
+excluded from the manifest and from synthesis.
 
 | Integration fact | Value |
 | --- | --- |
@@ -1206,7 +1183,12 @@ RTS/CTS ports remain present in every configuration.
 
 ### Configured build flows
 
-Configure the local RTL build tree and compile without running a simulation:
+Select the simulation wrapper's parameter values with `RTL_PROFILE` in the
+root `CMakeLists.txt`. `P0` is the default and leaves RTS/CTS disabled. `P1`
+enables RTS/CTS. Both profiles explicitly set all wrapper parameters in
+`scripts/cmake/rtl_profiles.cmake`.
+
+Configure and compile the default profile:
 
 ```bash
 cmake -S . -B ./build -DCMAKE_BUILD_TYPE=Release
@@ -1215,13 +1197,22 @@ cmake --build ./build --target sim_questa_compile
 cmake --build ./build --target sim_verilator_compile
 ```
 
-The Questa flow compiles the dependency-ordered synthesizable sources and then
-`dut_wrapper.sv` into `work`. The Verilator flow compiles the same flat source
-order followed by `dut_wrapper.sv`, with top `dut_wrapper`, 1 ps precision, and
-VPI enabled. There are no external RTL dependency libraries for this core.
+Switch development profiles by changing `RTL_PROFILE` and reconfiguring the
+same build tree.
+Questa compiles the dependency-ordered synthesizable sources and then
+`dut_wrapper.sv` into `work`. The batch and GUI targets apply the selected
+profile to the wrapper at elaboration, so both profiles use the same compiled
+library. Verilator compiles the same source order with top `dut_wrapper`,
+1 ps precision, and VPI enabled. It applies the profile during model compilation
+and builds the executable under `build/verilator/<profile>/obj_dir/`.
+There are no external RTL dependency libraries for this core.
 
-Run targets require the matching separately built sibling VIP plugin. The
-Verilator plugin is produced by the sibling target `verilator_uart_core`; this
-RTL project does not configure or build the sibling VIP. Universal native-clock
-generator behavior and wrapper coding rules are defined by
+Run targets use the existing backend-specific library paths. Before running a
+simulation, provide a separately built VIP plugin that matches the selected RTL
+profile. The Verilator plugin is produced by the sibling target
+`verilator_uart_core`. The RTL build uses the prebuilt plugin as supplied.
+Universal native-clock generator behavior and wrapper rules are defined by
 `docs/rtl_design_guide.md`.
+
+The independent multi-profile workflow is documented in
+[RTL simulation regression](build_regression.md).

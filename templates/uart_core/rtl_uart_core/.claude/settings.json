@@ -1,0 +1,11 @@
+{
+  "model": "claude-sonnet-5-5",
+  "effortLevel": "high",
+  "env": {
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "0",
+    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "1",
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
+  },
+  "fallbackModel": [],
+  "switchModelsOnFlag": false
+}

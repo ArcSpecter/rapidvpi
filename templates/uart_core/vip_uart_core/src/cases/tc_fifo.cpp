@@ -1,25 +1,3 @@
-// MIT License
-//
-// Copyright (c) 2024 Rovshan Rustamov
-//
-// Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the "Software"), to deal
-// in the Software without restriction, including without limitation the rights
-// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-// copies of the Software, and to permit persons to whom the Software is
-// furnished to do so, subject to the following conditions:
-//
-// The above copyright notice and this permission notice shall be included in all
-// copies or substantial portions of the Software.
-//
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-// SOFTWARE.
-
 #include "tc_fifo.hpp"
 
 #include <algorithm>
@@ -30,9 +8,12 @@
 
 #include "tc_utils.hpp"
 
-#include "../pindefs.hpp"
+#include "../agents/uart_core_intf/intf_types.hpp"
+#include "../dut_profiles.hpp"
+#include "../test_config.hpp"
 
 #include "vip_common/common/logger.hpp"
+#include "vip_uart/common/uart_params.hpp"
 
 namespace test {
 namespace {
@@ -215,7 +196,7 @@ TestBase::RunUserTask fill_rx_fifo(Test& test,
             co_await wait_rx_fifo_status(test,
                                          level,
                                          false,
-                                         level == RX_FIFO_DEPTH,
+                                         level == DUT.RX_FIFO_DEPTH,
                                          "RX fill level " + std::to_string(level));
         }
     }
@@ -248,7 +229,7 @@ TestBase::RunUserTask fill_tx_fifo_disabled(Test& test,
             co_await wait_tx_fifo_status(test,
                                          level,
                                          false,
-                                         level == TX_FIFO_DEPTH,
+                                         level == DUT.TX_FIFO_DEPTH,
                                          "TX fill level " + std::to_string(level));
         }
     }
@@ -343,13 +324,13 @@ TestBase::RunUserTask subcase_rx_fill_full(Test& test) {
 
     const vip::uart::UartParams params = make_uart_params();
     const UartCoreEventCounts before = test.core_intf.event_counts();
-    const std::vector<std::uint8_t> data = make_bytes(RX_FIFO_DEPTH, 0x10u);
+    const std::vector<std::uint8_t> data = make_bytes(DUT.RX_FIFO_DEPTH, 0x10u);
 
     co_await fill_rx_fifo(test, data, params, true);
 
     UartCoreStatus status{};
     co_await wait_rx_fifo_status(test,
-                                 RX_FIFO_DEPTH,
+                                 DUT.RX_FIFO_DEPTH,
                                  false,
                                  true,
                                  "RX full",
@@ -366,10 +347,10 @@ TestBase::RunUserTask subcase_rx_ordered_pop(Test& test) {
     co_await tc_local_reset(test);
 
     const vip::uart::UartParams params = make_uart_params();
-    const std::vector<std::uint8_t> data = make_bytes(RX_FIFO_DEPTH, 0x30u);
+    const std::vector<std::uint8_t> data = make_bytes(DUT.RX_FIFO_DEPTH, 0x30u);
 
     co_await fill_rx_fifo(test, data, params, false);
-    co_await wait_rx_fifo_status(test, RX_FIFO_DEPTH, false, true, "RX pop prefill");
+    co_await wait_rx_fifo_status(test, DUT.RX_FIFO_DEPTH, false, true, "RX pop prefill");
 
     for (std::size_t i = 0u; i < data.size(); ++i) {
         co_await pop_rx_expect(test, data.at(i), "RX ordered pop " + std::to_string(i));
@@ -408,14 +389,14 @@ TestBase::RunUserTask subcase_tx_fill_full_ready(Test& test) {
     co_await tc_local_reset(test);
     co_await apply_fifo_config(test, true, false);
 
-    const std::vector<std::uint8_t> data = make_bytes(TX_FIFO_DEPTH, 0x70u);
+    const std::vector<std::uint8_t> data = make_bytes(DUT.TX_FIFO_DEPTH, 0x70u);
     test.uart_peer_rx.clear_history(uart_tx_port_name);
 
     co_await fill_tx_fifo_disabled(test, data, true);
 
     UartCoreStatus status{};
     co_await wait_tx_fifo_status(test,
-                                 TX_FIFO_DEPTH,
+                                 DUT.TX_FIFO_DEPTH,
                                  false,
                                  true,
                                  "TX full",
@@ -425,7 +406,7 @@ TestBase::RunUserTask subcase_tx_fill_full_ready(Test& test) {
     bool accepted = true;
     co_await test.core_intf.try_push_tx_byte(0xeeu, accepted, SHORT_READY_TIMEOUT_CYCLES);
     check_true(test, !accepted, "TX full accepted an extra byte");
-    co_await wait_tx_fifo_status(test, TX_FIFO_DEPTH, false, true, "TX full after rejected push");
+    co_await wait_tx_fifo_status(test, DUT.TX_FIFO_DEPTH, false, true, "TX full after rejected push");
     co_return;
 }
 
@@ -435,11 +416,11 @@ TestBase::RunUserTask subcase_tx_ordered_drain(Test& test) {
     co_await apply_fifo_config(test, true, false);
 
     const vip::uart::UartParams params = make_uart_params();
-    const std::vector<std::uint8_t> data = make_bytes(TX_FIFO_DEPTH, 0x90u);
+    const std::vector<std::uint8_t> data = make_bytes(DUT.TX_FIFO_DEPTH, 0x90u);
     test.uart_peer_rx.clear_history(uart_tx_port_name);
 
     co_await fill_tx_fifo_disabled(test, data, false);
-    co_await wait_tx_fifo_status(test, TX_FIFO_DEPTH, false, true, "TX drain prefill");
+    co_await wait_tx_fifo_status(test, DUT.TX_FIFO_DEPTH, false, true, "TX drain prefill");
 
     const UartCoreEventCounts before = test.core_intf.event_counts();
     expect_uart_tx_bytes(test, data);

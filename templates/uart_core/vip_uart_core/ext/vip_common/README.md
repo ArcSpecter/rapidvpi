@@ -1,27 +1,3 @@
-<!--
-MIT License
-
-Copyright (c) 2024 Rovshan Rustamov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
--->
-
 # vip_common — TB core (RapidVPI + C++ coroutines)
 
 `vip_common` is the **shared testbench core** used by all VIP modules and by your project’s `src/` layer.
@@ -110,6 +86,7 @@ struct Test : public vip::common::TestBase {
 - `CaseDesc.tags` — freeform tags used for selection
 - `CaseDesc.enabled_by_default` — runs when no explicit plan is set
 - `CaseDesc.fn` — `RunUserTask()` coroutine factory
+- `CaseDesc.applicable_profiles` — owned profile names. An empty list applies to every profile.
 
 You can either register cases with `CaseDesc` directly, or use the helper `vip::common::add_case()`.
 
@@ -122,6 +99,15 @@ vip::common::add_case(
     {"smoke", "gmii", "tx"},
     true,
     [this]() -> vip::common::TestBase::RunUserTask { return tc_axis_tx_gmii_basic(*this); });
+```
+
+Use `runner.set_profile(profile_name)` to set the active profile before running. The runner
+copies the name and matches it exactly against each case's applicability list. Pass an empty
+name to clear the profile. The helper accepts an optional final argument for applicability.
+
+```cpp
+vip::common::add_case(runner, "tc_optional_feature", {"regression"}, true,
+                      [this]() { return tc_optional_feature(*this); }, {"feature_on"});
 ```
 
 Plan selection:
@@ -141,6 +127,9 @@ Plan selection:
   runner.clear_plan();
   ```
 
+`set_plan({})` and a tag selection with no matches both select zero cases. Only
+`clear_plan()` restores the default selection.
+
 Dependencies:
 
 ```cpp
@@ -148,15 +137,42 @@ runner.add_after("tc_bringup", "tc_por");
 // Meaning: tc_por must run before tc_bringup.
 ```
 
+Explicit plans with an active profile must include every prerequisite of each applicable
+selected case. Tag-based plans follow the same rule. Default selection and legacy unprofiled
+plans may automatically include applicable registered prerequisites. Dependencies order
+execution independently of each prerequisite's verification verdict.
+
+Runner validates the plan before running any case. Unknown or repeated selected names, missing
+case factories, and missing, omitted, incompatible, or cyclic active dependencies are
+configuration failures. A selected case with a nonempty applicability list requires an active
+profile. An incompatible selected case is reported as `N/A` and runs no per-case hook or
+coroutine.
+
 ### 1.3 Runner hooks
 
-Hooks allow project-owned lifecycle wiring without coupling `vip_common` to project code:
+Projects configure hooks before invoking the runner. For an applicable case the order is
+`set_before_case_hook()`, the testcase coroutine, `set_after_case_hook()` for end checks,
+`set_case_verdict_hook()`, then awaited cleanup through `set_between_case_hook()`. Supply a
+verdict hook for profile-aware runs. It returns true when the project's end checks passed.
 
-- `set_before_case_hook(...)`
-- `set_after_case_hook(...)`
-- `set_after_all_hook(...)`  (run-level cleanup)
+```cpp
+runner.set_case_verdict_hook([this](const vip::common::Runner::CaseDesc&) {
+    return !scb.case_has_failures();
+});
+runner.set_final_report_hook([this]() {
+    scb.print_total_summary();
+});
+```
 
-Example: close an AXIS trace at end-of-run:
+A verification FAIL allows the next case to run after cleanup. Cleanup that cannot establish
+isolation calls `request_stop()`. Runner marks the attempted case FAIL even if the saved verdict
+passed and leaves later applicable cases NOT_RUN. If setup requests a stop before the body is
+attempted, the case is NOT_RUN and the cleanup hook can still run. Exceptions propagated to
+Runner from the case or its hooks also stop execution and produce an overall FAIL.
+
+`set_final_report_hook()` runs once after the case loop, including when no case could run.
+Use it to print cumulative project statistics. Runner then prints its own results and calls
+`set_after_all_hook()` once for project-owned completion and trace cleanup.
 
 ```cpp
 runner.set_after_all_hook([this]() {
@@ -176,7 +192,7 @@ Header: `vip_common/common/logger.hpp`
 - `vip::common::log_line(src, level, msg)` prints in a stable format with a raw simulator tick:
 
 ```text
-# [source][level][tick=12345] message...
+# [source][level][12345] message...
 ```
 
 Example:
@@ -228,12 +244,18 @@ Header: `vip_common/runner/runner.hpp`
 - supports explicit plans, tag selection, and dependencies
 - supports hooks
 
-Selection summary:
-- if `plan_` is set: run those names (plus prerequisites)
-- else: run all `enabled_by_default` cases
+The profile-aware summary includes one row per selected case identity in stable dependency
+order, with PASS, FAIL, N/A, or NOT_RUN. A case counts as executed once its coroutine factory
+is invoked. Configuration errors, infrastructure stops, zero executed cases, FAIL, and NOT_RUN
+all produce an overall FAIL. The result is printed once per invocation in this format.
 
-Tag selection rule (current implementation):
-- `set_plan_tagged({A,B})` selects cases that contain **any** of the tags `{A,B}`.
+```text
+[RUNNER][TOTAL] profile=feature_on selected=3 executed=2 passed=2 failed=0 not_applicable=1 not_run=0 result=PASS
+```
+
+Legacy unprofiled callers can continue using the same registration and lifecycle APIs without
+Runner result reporting. Providing a verdict hook opts into the summary with `profile=<unset>`
+when the profile is absent.
 
 ### 2.4 Clock agent
 
